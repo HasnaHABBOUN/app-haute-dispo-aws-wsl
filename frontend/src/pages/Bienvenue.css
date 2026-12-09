@@ -1,0 +1,46 @@
+.bienvenue-container {
+  background-image: url('../images/backgrnd.jpeg'); /* Ton image de fond */
+  background-size: cover;
+  background-position: center;
+  height: 100vh;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+.bienvenue-box {
+  background-color: rgba(23, 23, 24, 0.9); /* fond bleu foncé semi-transparent */
+  padding: 50px;
+  border-radius: 12px;
+  text-align: center;
+  color: white;
+  width: 400px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3);
+}
+
+.bienvenue-box h1 {
+  margin-bottom: 20px;
+  font-size: 24px;
+  color: #ffe4c4;
+
+}
+
+.logo {
+  width: 120px;
+  margin-bottom: 20px;
+}
+
+.bienvenue-box button {
+  padding: 10px 150px;
+  background-color: #8B4513;
+  border: none;
+  color: white;
+  font-weight: bold;
+  font-size: 16px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.bienvenue-box button:hover {
+  background-color: #A0522D;
+}

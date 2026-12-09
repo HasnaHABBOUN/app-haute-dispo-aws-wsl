@@ -1,0 +1,147 @@
+.recherche-container {
+  background-image: url('../images/backgrnd.jpeg');
+  background-size: cover;
+  background-position: center;
+  min-height: 100vh;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 20px;
+}
+
+.recherche-box {
+  background-color: rgba(23, 23, 24, 0.95);
+  padding: 40px;
+  border-radius: 12px;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.4);
+  text-align: center;
+  width: 100%;
+  max-width: 550px;
+  color: white;
+}
+
+.recherche-box h2 {
+  margin-bottom: 25px;
+  font-size: 24px;
+  color: #ffe4c4;
+}
+
+.search-bar {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.search-bar input {
+  flex: 1;
+  padding: 12px;
+  border-radius: 8px;
+  border: none;
+  font-size: 16px;
+}
+
+.search-bar button {
+  padding: 12px 20px;
+  background-color: #8B4513;
+  border: none;
+  color: white;
+  border-radius: 8px;
+  font-weight: bold;
+  font-size: 16px;
+  cursor: pointer;
+  transition: background-color 0.3s ease;
+}
+
+.search-bar button:hover {
+  background-color: #A0522D;
+}
+
+/* Zone défilante */
+.fichier-liste {
+  list-style-type: none;
+  padding: 0;
+  margin-top: 15px;
+  text-align: left;
+  max-height: 250px;       /* hauteur fixe */
+  overflow-y: auto;        /* permet de scroller si trop d'éléments */
+  border: 1px solid #555;
+  border-radius: 8px;
+}
+
+/* Éléments de la liste */
+.fichier-liste li {
+  background: rgba(255, 255, 255, 0.1);
+  padding: 10px 14px;
+  border-radius: 6px;
+  margin: 8px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.fichier-liste .voir-btn {
+  width: 10%;
+  min-width: 40px;
+  padding: 6px 10px;
+  font-size: 12px;
+  background-color: #2196F3;
+  color: white;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background-color 0.3s ease;
+  flex-shrink: 0;
+  margin-right: 10px;
+  transition: background-color 0.3s ease;
+}
+
+.fichier-liste .voir-btn:hover {
+  background-color: #0066cc;
+}
+
+.fichier-liste .supprimer-btn {
+  width: 10%;
+  min-width: 40px;
+  padding: 6px 10px;
+  font-size: 12px;
+  background-color: #d32f2f;
+  color: white;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.fichier-liste .supprimer-btn:hover {
+  background-color: #e60000;
+}
+
+.enregistrer-btn {
+  margin-top: 15px;
+  background-color: #4CAF50;
+  color: white;
+  padding: 10px 16px;
+  border: none;
+  border-radius: 6px;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.enregistrer-btn:hover {
+  background-color: #3e8e41;
+}
+/* Style spécifique à l'input du type fichier (nouveaux fichiers) */
+.fichier-liste input[type="text"] {
+  background-color: #2d2b2a; /* ta couleur demandée */
+  color: white;
+  border: 1px solid #555;
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 14px;
+  width: 180px;
+  margin-left: 8px;
+}
+
+.fichier-liste input[type="text"]::placeholder {
+  color: #ccc;
+}
