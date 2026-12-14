@@ -1,21 +1,41 @@
 terraform {
-  required_version = ">= 1.5.0"
-  
+  required_version = ">= 1.5"
   required_providers {
     aws = {
       source  = "hashicorp/aws"
       version = "~> 5.0"
     }
+    random = {
+      source  = "hashicorp/random"
+      version = "~> 3.6"
+    }
   }
 
-  # Configuration du backend S3 pour stocker l'état de Terraform
-  backend "s3" {
-    bucket = "gestion-dossiers-tfstate-hasna-4821"
-    key    = "terraform.tfstate"
-    region = "eu-north-1"
-  }
+  # Etat distant (optionnel). Si vous avez deja cree le bucket d'etat,
+  # decommentez ce bloc et mettez le nom de votre bucket.
+  # backend "s3" {
+  #   bucket       = "REMPLACER-PAR-VOTRE-BUCKET-TFSTATE"
+  #   key          = "gestion-dossiers/terraform.tfstate"
+  #   region       = "eu-west-3"
+  #   encrypt      = true
+  #   use_lockfile = true
+  # }
 }
 
 provider "aws" {
-  region = var.aws_region
+  region = var.region
+  default_tags {
+    tags = {
+      Project   = var.project
+      ManagedBy = "terraform"
+    }
+  }
+}
+
+data "aws_availability_zones" "available" {
+  state = "available"
+}
+
+locals {
+  azs = slice(data.aws_availability_zones.available.names, 0, 2)
 }

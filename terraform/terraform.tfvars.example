@@ -1,0 +1,4 @@
+# Copiez en terraform.tfvars (ignore par Git) et completez
+my_ip_cidr = "203.0.113.10/32"
+public_key = "ssh-ed25519 AAAA... votre-email"
+repo_url   = "https://github.com/VOTRE-UTILISATEUR/gestion-dossiers.git"
