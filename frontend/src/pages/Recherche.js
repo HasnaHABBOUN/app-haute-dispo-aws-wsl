@@ -1,4 +1,4 @@
-
+```jsx
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import "./Recherche.css";
@@ -8,6 +8,9 @@ const API_URL = (
   process.env.REACT_APP_API_URL ||
   "http://gestion-dossiers-alb-1608293959.eu-north-1.elb.amazonaws.com"
 ).replace(/\/$/, "");
+
+// Toutes les routes backend passent par /api
+const API_BASE = `${API_URL}/api`;
 
 function Recherche() {
   const [nomRecherche, setNomRecherche] = useState("");
@@ -32,7 +35,7 @@ function Recherche() {
     return token;
   };
 
-  // Construction des headers
+  // Headers d'authentification
   const getHeaders = (token) => ({
     Authorization: `Bearer ${token}`,
   });
@@ -40,6 +43,21 @@ function Recherche() {
   // Normalisation du numéro de dossier
   const getNomSanitise = () =>
     nomRecherche.trim().toLowerCase().replace(/[^a-z0-9_-]/gi, "_");
+
+  // Gestion des réponses HTTP
+  const handleUnauthorized = (status) => {
+    if (status === 401 || status === 403) {
+      alert("Session expirée ou accès refusé. Veuillez vous reconnecter.");
+
+      localStorage.removeItem("token");
+      localStorage.removeItem("userId");
+
+      navigate("/Bienvenue");
+      return true;
+    }
+
+    return false;
+  };
 
   // Ouvrir la demande de mot de passe
   const handleClickRecherche = () => {
@@ -55,21 +73,32 @@ function Recherche() {
   const rechercherDossier = async (token) => {
     const nomSanitise = getNomSanitise();
 
-    const response = await fetch(
-      `${API_URL}/dossiers/${encodeURIComponent(nomSanitise)}`,
-      {
-        headers: getHeaders(token),
-      }
-    );
+    const url = `${API_BASE}/dossiers/${encodeURIComponent(nomSanitise)}`;
+
+    console.log("Recherche dossier :", url);
+
+    const response = await fetch(url, {
+      method: "GET",
+      headers: getHeaders(token),
+    });
+
+    console.log("Statut recherche :", response.status);
+
+    if (response.status === 401) {
+      handleUnauthorized(401);
+      return false;
+    }
+
+    if (response.status === 403) {
+      alert("Accès refusé. Vérifiez votre session.");
+      return false;
+    }
 
     if (!response.ok) {
-      if (response.status === 404 || response.status === 403) {
-        setFichiers([]);
-        alert("Aucun dossier trouvé ou accès interdit.");
-        return false;
-      }
-
-      throw new Error("Erreur lors de la recherche du dossier.");
+      const message = await response.text();
+      throw new Error(
+        `Erreur recherche HTTP ${response.status} : ${message}`
+      );
     }
 
     const data = await response.json();
@@ -93,8 +122,11 @@ function Recherche() {
     setLoading(true);
 
     try {
+      // Étape 1 : Vérification du mot de passe
+      console.log("Vérification du mot de passe...");
+
       const verifyResponse = await fetch(
-        `${API_URL}/api/verify-password`,
+        `${API_BASE}/verify-password`,
         {
           method: "POST",
           headers: {
@@ -107,24 +139,43 @@ function Recherche() {
         }
       );
 
-      if (verifyResponse.status === 401 || verifyResponse.status === 403) {
-        alert("Mot de passe incorrect ou session expirée.");
+      console.log("Statut vérification :", verifyResponse.status);
+
+      if (verifyResponse.status === 401) {
+        alert("Mot de passe incorrect.");
+        return;
+      }
+
+      if (verifyResponse.status === 403) {
+        handleUnauthorized(403);
         return;
       }
 
       if (!verifyResponse.ok) {
-        throw new Error("Erreur lors de la vérification du mot de passe.");
+        const message = await verifyResponse.text();
+        throw new Error(
+          `Erreur vérification HTTP ${verifyResponse.status} : ${message}`
+        );
       }
+
+      // Étape 2 : Recherche du dossier
+      console.log("Recherche du dossier sur AWS...");
 
       const success = await rechercherDossier(token);
 
       if (success) {
         setShowPasswordPrompt(false);
         setPasswordInput("");
+
+        console.log("Recherche terminée avec succès.");
       }
+
     } catch (error) {
-      console.error("Erreur de recherche :", error);
-      alert("Impossible de contacter le serveur AWS.");
+      console.error("Erreur détaillée :", error);
+
+      alert(
+        `Impossible de contacter le serveur AWS.\n\nDétail : ${error.message}`
+      );
     } finally {
       setLoading(false);
     }
@@ -144,7 +195,6 @@ function Recherche() {
     setFichiers((prev) => [...prev, ...nouveaux]);
     setNouveauxFichiers((prev) => [...prev, ...ajout]);
 
-    // Permet de sélectionner à nouveau le même fichier
     e.target.value = "";
   };
 
@@ -165,16 +215,17 @@ function Recherche() {
     if (!token) return;
 
     const fichier = fichiers[index];
-
     if (!fichier) return;
 
     const estNouveau = nouveauxFichiers.some(
       (file) => file.name === fichier.nom_fichier
     );
 
-    // Si le fichier n'a pas encore été envoyé au serveur
+    // Suppression locale
     if (estNouveau) {
-      setFichiers((prev) => prev.filter((_, i) => i !== index));
+      setFichiers((prev) =>
+        prev.filter((_, i) => i !== index)
+      );
 
       setNouveauxFichiers((prev) =>
         prev.filter((file) => file.name !== fichier.nom_fichier)
@@ -190,32 +241,31 @@ function Recherche() {
     const nomSanitise = getNomSanitise();
 
     try {
-      const response = await fetch(
-        `${API_URL}/dossiers/${encodeURIComponent(
-          nomSanitise
-        )}/${encodeURIComponent(fichier.nom_fichier)}`,
-        {
-          method: "DELETE",
-          headers: getHeaders(token),
-        }
-      );
+      const url =
+        `${API_BASE}/dossiers/${encodeURIComponent(nomSanitise)}/` +
+        `${encodeURIComponent(fichier.nom_fichier)}`;
 
-      if (response.status === 401) {
-        alert("Session expirée. Veuillez vous reconnecter.");
-        navigate("/Bienvenue");
-        return;
-      }
+      const response = await fetch(url, {
+        method: "DELETE",
+        headers: getHeaders(token),
+      });
+
+      if (handleUnauthorized(response.status)) return;
 
       if (!response.ok) {
-        throw new Error("Échec de la suppression.");
+        const message = await response.text();
+        throw new Error(message || "Échec de la suppression.");
       }
 
-      setFichiers((prev) => prev.filter((_, i) => i !== index));
+      setFichiers((prev) =>
+        prev.filter((_, i) => i !== index)
+      );
 
       alert("Fichier supprimé avec succès !");
+
     } catch (error) {
       console.error("Erreur suppression :", error);
-      alert("Erreur lors de la suppression du fichier.");
+      alert(`Erreur lors de la suppression : ${error.message}`);
     }
   };
 
@@ -228,14 +278,18 @@ function Recherche() {
       return;
     }
 
-    // Empêcher l'ouverture d'un fichier qui n'existe pas encore sur le serveur
-    if (nouveauxFichiers.some((file) => file.name === nomFichier)) {
+    // Empêcher l'ouverture d'un fichier non enregistré
+    if (
+      nouveauxFichiers.some(
+        (file) => file.name === nomFichier
+      )
+    ) {
       alert("Veuillez d'abord enregistrer ce nouveau fichier.");
       return;
     }
 
     const url =
-      `${API_URL}/uploads/${encodeURIComponent(userId)}/` +
+      `${API_BASE}/uploads/${encodeURIComponent(userId)}/` +
       `${encodeURIComponent(nomFichier)}`;
 
     const extension = nomFichier.split(".").pop().toLowerCase();
@@ -293,30 +347,31 @@ function Recherche() {
     setLoading(true);
 
     try {
-      const response = await fetch(`${API_URL}/upload`, {
+      const response = await fetch(`${API_BASE}/upload`, {
         method: "POST",
         headers: getHeaders(token),
         body: formData,
       });
 
-      if (response.status === 401) {
-        alert("Session expirée. Veuillez vous reconnecter.");
-        navigate("/Bienvenue");
-        return;
-      }
+      if (handleUnauthorized(response.status)) return;
 
       if (!response.ok) {
         const message = await response.text();
-        console.error("Erreur upload :", message);
-        throw new Error("Échec de l'enregistrement.");
+        throw new Error(
+          `Erreur upload HTTP ${response.status} : ${message}`
+        );
       }
 
       alert("Nouveaux fichiers enregistrés avec succès !");
 
       await rechercherDossier(token);
+
     } catch (error) {
       console.error("Erreur upload :", error);
-      alert("Erreur lors de l'envoi des fichiers.");
+
+      alert(
+        `Erreur lors de l'envoi des fichiers : ${error.message}`
+      );
     } finally {
       setLoading(false);
     }
@@ -523,3 +578,4 @@ function Recherche() {
 }
 
 export default Recherche;
+```
