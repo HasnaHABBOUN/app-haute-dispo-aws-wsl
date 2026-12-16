@@ -1,0 +1,81 @@
+name: CI-CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  AWS_DEFAULT_REGION: eu-north-1
+
+jobs:
+  # ---------------- CI ----------------
+  ci-frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - working-directory: frontend
+        run: |
+          npm ci
+          CI=true npm test --if-present
+          npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frontend-build
+          path: frontend/build   # Vite : frontend/dist
+
+  ci-backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - working-directory: backend
+        run: |
+          npm ci
+          npm test --if-present
+
+  ci-terraform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - working-directory: terraform
+        run: |
+          terraform fmt -check -recursive
+          terraform init -backend=false
+          terraform validate
+
+  # ---------------- CD ----------------
+  cd-frontend:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: [ci-frontend, ci-backend, ci-terraform]
+    runs-on: ubuntu-latest
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: frontend-build
+          path: build
+      - run: aws s3 sync build/ s3://${{ secrets.S3_BUCKET }} --delete
+      - run: aws cloudfront create-invalidation --distribution-id ${{ secrets.CLOUDFRONT_ID }} --paths "/*"
+
+  cd-backend:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: [ci-frontend, ci-backend, ci-terraform]
+    runs-on: ubuntu-latest
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+    steps:
+      - name: Relancer les instances (elles reclonent le nouveau code)
+        run: |
+          aws autoscaling start-instance-refresh \
+            --auto-scaling-group-name gestion-dossiers-asg \
+            --preferences '{"MinHealthyPercentage":50,"InstanceWarmup":420}'
