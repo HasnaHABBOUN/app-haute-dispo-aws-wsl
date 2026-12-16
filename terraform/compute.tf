@@ -50,6 +50,7 @@ resource "aws_lb" "main" {
   security_groups            = [aws_security_group.alb.id]
   subnets                    = aws_subnet.public[*].id
   drop_invalid_header_fields = true
+  idle_timeout               = 120
 }
 
 resource "aws_lb_target_group" "app" {
@@ -121,8 +122,10 @@ resource "aws_autoscaling_group" "app" {
   health_check_grace_period = 420
 
   launch_template {
-    id      = aws_launch_template.app.id
-    version = "$Latest"
+    id = aws_launch_template.app.id
+    # CORRIGE : latest_version (et non "$Latest") pour que Terraform detecte
+    # un changement du template et declenche l'instance_refresh
+    version = aws_launch_template.app.latest_version
   }
 
   instance_refresh {

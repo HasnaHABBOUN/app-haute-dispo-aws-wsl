@@ -35,6 +35,7 @@ data "aws_cloudfront_origin_request_policy" "all_viewer" {
 
 resource "aws_cloudfront_distribution" "main" {
   enabled             = true
+  is_ipv6_enabled     = true
   comment             = "${var.project} : frontend + API"
   default_root_object = "index.html"
   price_class         = "PriceClass_100"
@@ -49,10 +50,12 @@ resource "aws_cloudfront_distribution" "main" {
     domain_name = aws_lb.main.dns_name
     origin_id   = "alb-api"
     custom_origin_config {
-      http_port              = 80
-      https_port             = 443
-      origin_protocol_policy = "http-only"
-      origin_ssl_protocols   = ["TLSv1.2"]
+      http_port                = 80
+      https_port               = 443
+      origin_protocol_policy   = "http-only"
+      origin_ssl_protocols     = ["TLSv1.2"]
+      origin_read_timeout      = 60
+      origin_keepalive_timeout = 30
     }
   }
 
@@ -71,7 +74,7 @@ resource "aws_cloudfront_distribution" "main" {
     }
   }
 
-  # /api/* : transmis a l'ALB, sans cache
+  # /api/* : transmis a l'ALB, sans cache (le backend expose toutes ses routes sous /api)
   ordered_cache_behavior {
     path_pattern             = "/api/*"
     target_origin_id         = "alb-api"
@@ -80,6 +83,15 @@ resource "aws_cloudfront_distribution" "main" {
     cached_methods           = ["GET", "HEAD"]
     cache_policy_id          = data.aws_cloudfront_cache_policy.disabled.id
     origin_request_policy_id = data.aws_cloudfront_origin_request_policy.all_viewer.id
+    compress                 = true
+  }
+
+  # Filet de securite : S3 renvoie 403 pour un objet absent
+  custom_error_response {
+    error_code            = 403
+    response_code         = 200
+    response_page_path    = "/index.html"
+    error_caching_min_ttl = 10
   }
 
   restrictions {

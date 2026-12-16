@@ -1,9 +1,12 @@
 #!/bin/bash
-set -x
 exec > /var/log/user-data.log 2>&1
+set -x
 
 # 1. Paquets
 dnf install -y nodejs20 nodejs20-npm git amazon-efs-utils
+
+NODE_BIN=$(command -v node || command -v node-20)
+NPM_BIN=$(command -v npm || command -v npm-20)
 
 # 2. Montage EFS sur /uploads (avec nouvelles tentatives)
 mkdir -p /uploads
@@ -11,16 +14,25 @@ for i in $(seq 1 20); do
   mount -t efs -o tls ${efs_id}:/ /uploads && break
   sleep 10
 done
-echo "${efs_id}:/ /uploads efs _netdev,tls 0 0" >> /etc/fstab
+if ! mountpoint -q /uploads; then
+  echo "ERREUR : EFS non monte"
+  exit 1
+fi
+grep -q "${efs_id}" /etc/fstab || echo "${efs_id}:/ /uploads efs _netdev,tls 0 0" >> /etc/fstab
 chown ec2-user:ec2-user /uploads
+chmod 775 /uploads
 
-# 3. Code de l'application
-git clone ${repo_url} /opt/app
+# 3. Code de l'application (avec nouvelles tentatives)
+for i in $(seq 1 5); do
+  git clone ${repo_url} /opt/app && break
+  sleep 10
+done
 chown -R ec2-user:ec2-user /opt/app
 
-# 4. Variables d'environnement
-cat > /etc/app.env <<EOF
+# 4. Variables d'environnement (heredoc entre quotes : aucune expansion par bash)
+cat > /etc/app.env <<'EOF'
 PORT=5000
+NODE_ENV=production
 DB_HOST=${db_host}
 DB_USER=admin
 DB_PASSWORD=${db_password}
@@ -29,23 +41,28 @@ JWT_SECRET=${jwt_secret}
 UPLOAD_DIR=/uploads
 EOF
 chmod 600 /etc/app.env
+chown ec2-user:ec2-user /etc/app.env
 
-# 5. Installation des dependances du backend
+# 5. Dependances du backend
 cd /opt/app/backend
-sudo -u ec2-user npm install --omit=dev
+"$NPM_BIN" install --omit=dev
+chown -R ec2-user:ec2-user /opt/app
 
 # 6. Service systemd
 cat > /etc/systemd/system/app.service <<EOF
 [Unit]
 Description=Backend Node.js
-After=network-online.target
+Wants=network-online.target
+After=network-online.target remote-fs.target
+RequiresMountsFor=/uploads
 
 [Service]
 User=ec2-user
 WorkingDirectory=/opt/app/backend
 EnvironmentFile=/etc/app.env
-ExecStart=/usr/bin/node server.js
+ExecStart=$NODE_BIN server.js
 Restart=always
+RestartSec=5
 
 [Install]
 WantedBy=multi-user.target

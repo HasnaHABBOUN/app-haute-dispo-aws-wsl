@@ -9,7 +9,7 @@ resource "aws_security_group" "alb" {
   vpc_id      = aws_vpc.main.id
 
   ingress {
-    description     = "HTTP depuis CloudFront"   # CORRIGE
+    description     = "HTTP depuis CloudFront" # CORRIGE
     from_port       = 80
     to_port         = 80
     protocol        = "tcp"
