@@ -10,17 +10,17 @@ resource "aws_internet_gateway" "main" {
   tags   = { Name = "${var.project}-igw" }
 }
 
-# Sous-reseaux publics : ALB, NAT Gateway, bastion
+# Sous-reseaux publics : 10.0.1.0/24 et 10.0.2.0/24 (ALB, NAT Gateway, bastion)
 resource "aws_subnet" "public" {
   count                   = 2
   vpc_id                  = aws_vpc.main.id
-  cidr_block              = cidrsubnet(var.vpc_cidr, 8, count.index)
+  cidr_block              = cidrsubnet(var.vpc_cidr, 8, count.index + 1) # CORRIGE
   availability_zone       = local.azs[count.index]
   map_public_ip_on_launch = true
   tags                    = { Name = "${var.project}-public-${count.index + 1}" }
 }
 
-# Sous-reseaux prives : serveurs applicatifs (EC2) et cibles EFS
+# Sous-reseaux prives applicatifs : 10.0.10.0/24 et 10.0.11.0/24
 resource "aws_subnet" "private" {
   count             = 2
   vpc_id            = aws_vpc.main.id
@@ -29,7 +29,7 @@ resource "aws_subnet" "private" {
   tags              = { Name = "${var.project}-private-${count.index + 1}" }
 }
 
-# Sous-reseaux base de donnees : aucun acces Internet
+# Sous-reseaux base de donnees : 10.0.20.0/24 et 10.0.21.0/24 (aucun acces Internet)
 resource "aws_subnet" "db" {
   count             = 2
   vpc_id            = aws_vpc.main.id

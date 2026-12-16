@@ -1,6 +1,6 @@
 variable "region" {
   type    = string
-  default = "eu-west-3"
+  default = "eu-north-1" # CORRIGE (etait eu-west-3)
 }
 
 variable "project" {
@@ -25,7 +25,7 @@ variable "public_key" {
 
 variable "repo_url" {
   type        = string
-  description = "URL HTTPS du depot GitHub PUBLIC contenant le code (ex: https://github.com/user/gestion-dossiers.git)"
+  description = "URL HTTPS du depot GitHub PUBLIC contenant le code"
 }
 
 variable "instance_type" {

@@ -1,76 +1,55 @@
 #!/bin/bash
-# Execute une fois au premier demarrage de chaque instance applicative.
-set -euxo pipefail
-exec > >(tee /var/log/user-data.log) 2>&1
-
-export HOME=/root
-
-dnf install -y git tar gzip amazon-efs-utils mariadb105
-curl -fsSL https://rpm.nodesource.com/setup_20.x | bash -
-dnf install -y nodejs
-
-id gestion >/dev/null 2>&1 || useradd --system --shell /sbin/nologin gestion
-
-# ---------- EFS partage (/mnt/efs) ----------
-mkdir -p /mnt/efs
-grep -q "${efs_id}" /etc/fstab || echo "${efs_id}:/ /mnt/efs efs _netdev,tls,nofail 0 0" >> /etc/fstab
-for i in $(seq 1 20); do
-  mountpoint -q /mnt/efs && break
-  mount /mnt/efs || sleep 15
-done
-mountpoint -q /mnt/efs
-mkdir -p /mnt/efs/tmp /mnt/efs/uploads
-chown -R gestion:gestion /mnt/efs/tmp /mnt/efs/uploads
-
-# ---------- Code de l'application ----------
-rm -rf /opt/gestion-src
-git clone --depth 1 ${repo_url} /opt/gestion-src
-cd /opt/gestion-src/backend
-npm ci --omit=dev
-chown -R gestion:gestion /opt/gestion-src
-
-# ---------- Schema SQL (idempotent : CREATE TABLE IF NOT EXISTS) ----------
-set +x
-for i in $(seq 1 20); do
-  if mysql -h ${db_host} -u admin -p'${db_password}' gestion_fichiers < /opt/gestion-src/backend/schema.sql; then
-    break
-  fi
-  sleep 15
-done
 set -x
+exec > /var/log/user-data.log 2>&1
 
-# ---------- Configuration et service ----------
-cat > /etc/gestion.env <<ENVEOF
-NODE_ENV=production
+# 1. Paquets
+dnf install -y nodejs20 nodejs20-npm git amazon-efs-utils
+
+# 2. Montage EFS sur /uploads (avec nouvelles tentatives)
+mkdir -p /uploads
+for i in $(seq 1 20); do
+  mount -t efs -o tls ${efs_id}:/ /uploads && break
+  sleep 10
+done
+echo "${efs_id}:/ /uploads efs _netdev,tls 0 0" >> /etc/fstab
+chown ec2-user:ec2-user /uploads
+
+# 3. Code de l'application
+git clone ${repo_url} /opt/app
+chown -R ec2-user:ec2-user /opt/app
+
+# 4. Variables d'environnement
+cat > /etc/app.env <<EOF
 PORT=5000
 DB_HOST=${db_host}
-DB_PORT=3306
 DB_USER=admin
 DB_PASSWORD=${db_password}
 DB_NAME=gestion_fichiers
 JWT_SECRET=${jwt_secret}
-LOCAL_STORAGE_DIR=/mnt/efs/uploads
-UPLOAD_TMP_DIR=/mnt/efs/tmp
-ENVEOF
-chmod 600 /etc/gestion.env
+UPLOAD_DIR=/uploads
+EOF
+chmod 600 /etc/app.env
 
-cat > /etc/systemd/system/gestion.service <<'UNITEOF'
+# 5. Installation des dependances du backend
+cd /opt/app/backend
+sudo -u ec2-user npm install --omit=dev
+
+# 6. Service systemd
+cat > /etc/systemd/system/app.service <<EOF
 [Unit]
-Description=Gestion Dossiers API
+Description=Backend Node.js
 After=network-online.target
-Wants=network-online.target
 
 [Service]
-User=gestion
-WorkingDirectory=/opt/gestion-src/backend
-EnvironmentFile=/etc/gestion.env
+User=ec2-user
+WorkingDirectory=/opt/app/backend
+EnvironmentFile=/etc/app.env
 ExecStart=/usr/bin/node server.js
 Restart=always
-RestartSec=5
 
 [Install]
 WantedBy=multi-user.target
-UNITEOF
+EOF
 
 systemctl daemon-reload
-systemctl enable --now gestion
+systemctl enable --now app
