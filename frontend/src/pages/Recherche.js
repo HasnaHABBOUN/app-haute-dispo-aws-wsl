@@ -1,16 +1,10 @@
-```jsx
+
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import "./Recherche.css";
 
-// Adresse du backend AWS
-const API_URL = (
-  process.env.REACT_APP_API_URL ||
-  "http://gestion-dossiers-alb-1608293959.eu-north-1.elb.amazonaws.com"
-).replace(/\/$/, "");
-
-// Toutes les routes backend passent par /api
-const API_BASE = `${API_URL}/api`;
+// Utilisation de CloudFront en HTTPS
+const API_BASE = "/api";
 
 function Recherche() {
   const [nomRecherche, setNomRecherche] = useState("");
@@ -22,7 +16,7 @@ function Recherche() {
 
   const navigate = useNavigate();
 
-  // Récupération du token
+  // Récupération du token JWT
   const getToken = () => {
     const token = localStorage.getItem("token");
 
@@ -44,7 +38,7 @@ function Recherche() {
   const getNomSanitise = () =>
     nomRecherche.trim().toLowerCase().replace(/[^a-z0-9_-]/gi, "_");
 
-  // Gestion des réponses HTTP
+  // Gestion des erreurs d'authentification
   const handleUnauthorized = (status) => {
     if (status === 401 || status === 403) {
       alert("Session expirée ou accès refusé. Veuillez vous reconnecter.");
@@ -59,7 +53,7 @@ function Recherche() {
     return false;
   };
 
-  // Ouvrir la demande de mot de passe
+  // Ouvrir la fenêtre de vérification du mot de passe
   const handleClickRecherche = () => {
     if (!nomRecherche.trim()) {
       alert("Veuillez saisir un numéro de dossier.");
@@ -75,22 +69,12 @@ function Recherche() {
 
     const url = `${API_BASE}/dossiers/${encodeURIComponent(nomSanitise)}`;
 
-    console.log("Recherche dossier :", url);
-
     const response = await fetch(url, {
       method: "GET",
       headers: getHeaders(token),
     });
 
-    console.log("Statut recherche :", response.status);
-
-    if (response.status === 401) {
-      handleUnauthorized(401);
-      return false;
-    }
-
-    if (response.status === 403) {
-      alert("Accès refusé. Vérifiez votre session.");
+    if (handleUnauthorized(response.status)) {
       return false;
     }
 
@@ -103,7 +87,7 @@ function Recherche() {
 
     const data = await response.json();
 
-    setFichiers(data.fichiers || []);
+    setFichiers(Array.isArray(data.fichiers) ? data.fichiers : []);
     setNouveauxFichiers([]);
 
     return true;
@@ -111,7 +95,7 @@ function Recherche() {
 
   // Vérification du mot de passe puis recherche
   const verifyPasswordAndSearch = async () => {
-    if (!passwordInput) {
+    if (!passwordInput.trim()) {
       alert("Veuillez saisir votre mot de passe.");
       return;
     }
@@ -123,8 +107,6 @@ function Recherche() {
 
     try {
       // Étape 1 : Vérification du mot de passe
-      console.log("Vérification du mot de passe...");
-
       const verifyResponse = await fetch(
         `${API_BASE}/verify-password`,
         {
@@ -139,15 +121,12 @@ function Recherche() {
         }
       );
 
-      console.log("Statut vérification :", verifyResponse.status);
-
       if (verifyResponse.status === 401) {
         alert("Mot de passe incorrect.");
         return;
       }
 
-      if (verifyResponse.status === 403) {
-        handleUnauthorized(403);
+      if (handleUnauthorized(verifyResponse.status)) {
         return;
       }
 
@@ -159,22 +138,17 @@ function Recherche() {
       }
 
       // Étape 2 : Recherche du dossier
-      console.log("Recherche du dossier sur AWS...");
-
       const success = await rechercherDossier(token);
 
       if (success) {
         setShowPasswordPrompt(false);
         setPasswordInput("");
-
-        console.log("Recherche terminée avec succès.");
       }
-
     } catch (error) {
-      console.error("Erreur détaillée :", error);
+      console.error("Erreur de recherche :", error);
 
       alert(
-        `Impossible de contacter le serveur AWS.\n\nDétail : ${error.message}`
+        `Impossible de contacter le serveur AWS.\nDétail : ${error.message}`
       );
     } finally {
       setLoading(false);
@@ -211,17 +185,14 @@ function Recherche() {
 
   // Supprimer un fichier
   const handleSupprimerFichier = async (index) => {
-    const token = getToken();
-    if (!token) return;
-
     const fichier = fichiers[index];
-    if (!fichier) return;
+    if (!fichier || loading) return;
 
     const estNouveau = nouveauxFichiers.some(
       (file) => file.name === fichier.nom_fichier
     );
 
-    // Suppression locale
+    // Suppression locale d'un nouveau fichier
     if (estNouveau) {
       setFichiers((prev) =>
         prev.filter((_, i) => i !== index)
@@ -237,6 +208,9 @@ function Recherche() {
     if (!window.confirm(`Supprimer ${fichier.nom_fichier} ?`)) {
       return;
     }
+
+    const token = getToken();
+    if (!token) return;
 
     const nomSanitise = getNomSanitise();
 
@@ -262,7 +236,6 @@ function Recherche() {
       );
 
       alert("Fichier supprimé avec succès !");
-
     } catch (error) {
       console.error("Erreur suppression :", error);
       alert(`Erreur lors de la suppression : ${error.message}`);
@@ -270,7 +243,20 @@ function Recherche() {
   };
 
   // Afficher ou télécharger un fichier
-  const handleVoirFichier = (nomFichier) => {
+  const handleVoirFichier = async (nomFichier) => {
+    const token = getToken();
+    if (!token) return;
+
+    // Vérifier si le fichier est nouveau
+    const estNouveau = nouveauxFichiers.some(
+      (file) => file.name === nomFichier
+    );
+
+    if (estNouveau) {
+      alert("Veuillez d'abord enregistrer ce nouveau fichier.");
+      return;
+    }
+
     const userId = localStorage.getItem("userId");
 
     if (!userId) {
@@ -278,47 +264,59 @@ function Recherche() {
       return;
     }
 
-    // Empêcher l'ouverture d'un fichier non enregistré
-    if (
-      nouveauxFichiers.some(
-        (file) => file.name === nomFichier
-      )
-    ) {
-      alert("Veuillez d'abord enregistrer ce nouveau fichier.");
-      return;
-    }
-
     const url =
       `${API_BASE}/uploads/${encodeURIComponent(userId)}/` +
       `${encodeURIComponent(nomFichier)}`;
 
-    const extension = nomFichier.split(".").pop().toLowerCase();
+    try {
+      // Récupération avec le token JWT
+      const response = await fetch(url, {
+        method: "GET",
+        headers: getHeaders(token),
+      });
 
-    const extensionsAffichables = [
-      "pdf",
-      "jpg",
-      "jpeg",
-      "png",
-      "gif",
-      "txt",
-    ];
+      if (handleUnauthorized(response.status)) return;
 
-    if (extensionsAffichables.includes(extension)) {
-      window.open(url, "_blank", "noopener,noreferrer");
-    } else {
-      const lien = document.createElement("a");
-      lien.href = url;
-      lien.download = nomFichier;
-      lien.target = "_blank";
-      lien.rel = "noopener noreferrer";
-      lien.click();
+      if (!response.ok) {
+        throw new Error("Impossible de récupérer le fichier.");
+      }
+
+      const blob = await response.blob();
+      const blobUrl = window.URL.createObjectURL(blob);
+
+      const extension = nomFichier.split(".").pop().toLowerCase();
+
+      const extensionsAffichables = [
+        "pdf",
+        "jpg",
+        "jpeg",
+        "png",
+        "gif",
+        "txt",
+      ];
+
+      if (extensionsAffichables.includes(extension)) {
+        window.open(blobUrl, "_blank", "noopener,noreferrer");
+      } else {
+        const lien = document.createElement("a");
+        lien.href = blobUrl;
+        lien.download = nomFichier;
+        document.body.appendChild(lien);
+        lien.click();
+        lien.remove();
+      }
+
+      // Libérer l'URL temporaire après utilisation
+      setTimeout(() => window.URL.revokeObjectURL(blobUrl), 60000);
+    } catch (error) {
+      console.error("Erreur affichage fichier :", error);
+      alert(`Erreur lors de l'ouverture du fichier : ${error.message}`);
     }
   };
 
   // Enregistrer les nouveaux fichiers
   const handleEnregistrerAjouts = async () => {
-    if (nouveauxFichiers.length === 0) {
-      alert("Aucun nouveau fichier à enregistrer.");
+    if (nouveauxFichiers.length === 0 || loading) {
       return;
     }
 
@@ -328,7 +326,6 @@ function Recherche() {
     const nomSanitise = getNomSanitise();
 
     const formData = new FormData();
-
     formData.append("nomDossier", nomSanitise);
 
     nouveauxFichiers.forEach((file) => {
@@ -365,7 +362,6 @@ function Recherche() {
       alert("Nouveaux fichiers enregistrés avec succès !");
 
       await rechercherDossier(token);
-
     } catch (error) {
       console.error("Erreur upload :", error);
 
@@ -578,4 +574,3 @@ function Recherche() {
 }
 
 export default Recherche;
-```
