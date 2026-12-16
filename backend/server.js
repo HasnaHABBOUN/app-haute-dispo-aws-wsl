@@ -164,6 +164,8 @@ app.delete("/dossiers/:nom/:fichier", authenticate, (req, res) => {
 });
 
 const PORT = 5000;
+app.get("/health", (req, res) => res.status(200).send("OK"));
+
 app.listen(PORT, () => {
   console.log(`🚀 Serveur démarré sur http://localhost:${PORT}`);
 });
