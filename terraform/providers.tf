@@ -25,7 +25,6 @@ terraform {
 
 provider "aws" {
   region  = var.region
-  profile = "terraform-login"
 
   default_tags {
     tags = {
