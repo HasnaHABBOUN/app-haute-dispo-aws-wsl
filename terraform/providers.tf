@@ -18,14 +18,14 @@ terraform {
   # backend "s3" {
   #   bucket       = "REMPLACER-PAR-VOTRE-BUCKET-TFSTATE"
   #   key          = "gestion-dossiers/terraform.tfstate"
-  #   region       = "eu-west-3"
+  #   region       = "eu-north-1"
   #   encrypt      = true
-  #   use_lockfile = true
   # }
 }
 
 provider "aws" {
-  region = var.region
+  region  = var.region
+  profile = "terraform-login"
 
   default_tags {
     tags = {
