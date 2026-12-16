@@ -1,6 +1,13 @@
+
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import "./Recherche.css";
+
+// Adresse du backend AWS
+const API_URL = (
+  process.env.REACT_APP_API_URL ||
+  "http://gestion-dossiers-alb-1608293959.eu-north-1.elb.amazonaws.com"
+).replace(/\/$/, "");
 
 function Recherche() {
   const [nomRecherche, setNomRecherche] = useState("");
@@ -9,208 +16,325 @@ function Recherche() {
   const [showPasswordPrompt, setShowPasswordPrompt] = useState(false);
   const [passwordInput, setPasswordInput] = useState("");
   const [loading, setLoading] = useState(false);
+
   const navigate = useNavigate();
 
-  // Quand on clique sur "Rechercher", on demande d'abord le mot de passe
+  // Récupération du token
+  const getToken = () => {
+    const token = localStorage.getItem("token");
+
+    if (!token) {
+      alert("Session expirée. Veuillez vous reconnecter.");
+      navigate("/Bienvenue");
+      return null;
+    }
+
+    return token;
+  };
+
+  // Construction des headers
+  const getHeaders = (token) => ({
+    Authorization: `Bearer ${token}`,
+  });
+
+  // Normalisation du numéro de dossier
+  const getNomSanitise = () =>
+    nomRecherche.trim().toLowerCase().replace(/[^a-z0-9_-]/gi, "_");
+
+  // Ouvrir la demande de mot de passe
   const handleClickRecherche = () => {
     if (!nomRecherche.trim()) {
       alert("Veuillez saisir un numéro de dossier.");
       return;
     }
+
     setShowPasswordPrompt(true);
   };
 
-  // Fonction pour vérifier le mot de passe en backend
+  // Recherche du dossier
+  const rechercherDossier = async (token) => {
+    const nomSanitise = getNomSanitise();
+
+    const response = await fetch(
+      `${API_URL}/dossiers/${encodeURIComponent(nomSanitise)}`,
+      {
+        headers: getHeaders(token),
+      }
+    );
+
+    if (!response.ok) {
+      if (response.status === 404 || response.status === 403) {
+        setFichiers([]);
+        alert("Aucun dossier trouvé ou accès interdit.");
+        return false;
+      }
+
+      throw new Error("Erreur lors de la recherche du dossier.");
+    }
+
+    const data = await response.json();
+
+    setFichiers(data.fichiers || []);
+    setNouveauxFichiers([]);
+
+    return true;
+  };
+
+  // Vérification du mot de passe puis recherche
   const verifyPasswordAndSearch = async () => {
     if (!passwordInput) {
       alert("Veuillez saisir votre mot de passe.");
       return;
     }
 
+    const token = getToken();
+    if (!token) return;
+
     setLoading(true);
-    const token = localStorage.getItem("token");
 
     try {
-      // Appel à la route backend qui vérifie le mot de passe
-      const verifyResponse = await fetch("http://localhost:5000/api/verify-password", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ password: passwordInput }),
-      });
+      const verifyResponse = await fetch(
+        `${API_URL}/api/verify-password`,
+        {
+          method: "POST",
+          headers: {
+            ...getHeaders(token),
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            password: passwordInput,
+          }),
+        }
+      );
 
-      if (!verifyResponse.ok) {
-        alert("Mot de passe incorrect !");
-        setLoading(false);
+      if (verifyResponse.status === 401 || verifyResponse.status === 403) {
+        alert("Mot de passe incorrect ou session expirée.");
         return;
       }
 
-      // Mot de passe valide -> on effectue la recherche du dossier
-      const nomSanitise = nomRecherche.toLowerCase().replace(/[^a-z0-9_-]/gi, "_");
-
-      const response = await fetch(`http://localhost:5000/dossiers/${nomSanitise}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-
-      if (response.ok) {
-        const data = await response.json();
-        setFichiers(data.fichiers);
-        setNouveauxFichiers([]);
-      } else {
-        setFichiers([]);
-        alert("❌ Aucun dossier trouvé ou accès interdit.");
+      if (!verifyResponse.ok) {
+        throw new Error("Erreur lors de la vérification du mot de passe.");
       }
 
-      setShowPasswordPrompt(false);
-      setPasswordInput("");
+      const success = await rechercherDossier(token);
+
+      if (success) {
+        setShowPasswordPrompt(false);
+        setPasswordInput("");
+      }
     } catch (error) {
-      console.error("Erreur :", error);
-      alert("Erreur de connexion au serveur.");
+      console.error("Erreur de recherche :", error);
+      alert("Impossible de contacter le serveur AWS.");
     } finally {
       setLoading(false);
     }
   };
 
-  // Autres fonctions : handleAjoutFichiers, handleTypeChange, handleSupprimerFichier, handleVoirFichier, handleEnregistrerAjouts, handleLogout
-  // Tu peux réutiliser celles que tu avais déjà sans modification, je les intègre ici pour clarté
-
+  // Ajouter de nouveaux fichiers localement
   const handleAjoutFichiers = (e) => {
-    const ajout = Array.from(e.target.files);
+    const ajout = Array.from(e.target.files || []);
+
+    if (ajout.length === 0) return;
+
     const nouveaux = ajout.map((file) => ({
       nom_fichier: file.name,
       type_fichier: "",
     }));
+
     setFichiers((prev) => [...prev, ...nouveaux]);
     setNouveauxFichiers((prev) => [...prev, ...ajout]);
+
+    // Permet de sélectionner à nouveau le même fichier
+    e.target.value = "";
   };
 
+  // Modifier le type d'un fichier
   const handleTypeChange = (index, newType) => {
-    const fichiersModifies = [...fichiers];
-    fichiersModifies[index].type_fichier = newType;
-    setFichiers(fichiersModifies);
+    setFichiers((prev) =>
+      prev.map((fichier, i) =>
+        i === index
+          ? { ...fichier, type_fichier: newType }
+          : fichier
+      )
+    );
   };
 
+  // Supprimer un fichier
   const handleSupprimerFichier = async (index) => {
-    const token = localStorage.getItem("token");
-    const fichier = fichiers[index].nom_fichier;
-    const nomSanitise = nomRecherche.toLowerCase().replace(/[^a-z0-9_-]/gi, "_");
+    const token = getToken();
+    if (!token) return;
 
-    try {
-      const response = await fetch(
-        `http://localhost:5000/dossiers/${nomSanitise}/${encodeURIComponent(fichier)}`,
-        {
-          method: "DELETE",
-          headers: { Authorization: `Bearer ${token}` },
-        }
+    const fichier = fichiers[index];
+
+    if (!fichier) return;
+
+    const estNouveau = nouveauxFichiers.some(
+      (file) => file.name === fichier.nom_fichier
+    );
+
+    // Si le fichier n'a pas encore été envoyé au serveur
+    if (estNouveau) {
+      setFichiers((prev) => prev.filter((_, i) => i !== index));
+
+      setNouveauxFichiers((prev) =>
+        prev.filter((file) => file.name !== fichier.nom_fichier)
       );
 
-      if (response.ok) {
-        setFichiers(fichiers.filter((_, i) => i !== index));
-        setNouveauxFichiers((prev) => prev.filter((file) => file.name !== fichier));
-      } else {
-        alert("❌ Échec de la suppression.");
-      }
-    } catch (error) {
-      console.error("Erreur suppression :", error);
-      alert("Erreur lors de la suppression.");
-    }
-  };
-
-  const handleVoirFichier = (nomFichier) => {
-    const userId = localStorage.getItem("userId");
-    if (!userId) {
-      alert("Utilisateur non authentifié");
       return;
     }
 
-    const url = `http://localhost:5000/uploads/${userId}/${encodeURIComponent(nomFichier)}`;
-    const extension = nomFichier.split(".").pop().toLowerCase();
-    const fenetre = window.open("", "_blank");
+    if (!window.confirm(`Supprimer ${fichier.nom_fichier} ?`)) {
+      return;
+    }
 
-    if (["pdf", "jpg", "jpeg", "png", "gif", "txt"].includes(extension)) {
-      fenetre.location.href = url;
-    } else {
-      fenetre.document.write(
-        `<p>Format de fichier non supporté pour l'affichage direct : ${extension}</p>`
+    const nomSanitise = getNomSanitise();
+
+    try {
+      const response = await fetch(
+        `${API_URL}/dossiers/${encodeURIComponent(
+          nomSanitise
+        )}/${encodeURIComponent(fichier.nom_fichier)}`,
+        {
+          method: "DELETE",
+          headers: getHeaders(token),
+        }
       );
-      fenetre.document.write(`<p><a href="${url}" download>Télécharger le fichier</a></p>`);
+
+      if (response.status === 401) {
+        alert("Session expirée. Veuillez vous reconnecter.");
+        navigate("/Bienvenue");
+        return;
+      }
+
+      if (!response.ok) {
+        throw new Error("Échec de la suppression.");
+      }
+
+      setFichiers((prev) => prev.filter((_, i) => i !== index));
+
+      alert("Fichier supprimé avec succès !");
+    } catch (error) {
+      console.error("Erreur suppression :", error);
+      alert("Erreur lors de la suppression du fichier.");
     }
   };
 
+  // Afficher ou télécharger un fichier
+  const handleVoirFichier = (nomFichier) => {
+    const userId = localStorage.getItem("userId");
+
+    if (!userId) {
+      alert("Utilisateur non authentifié.");
+      return;
+    }
+
+    // Empêcher l'ouverture d'un fichier qui n'existe pas encore sur le serveur
+    if (nouveauxFichiers.some((file) => file.name === nomFichier)) {
+      alert("Veuillez d'abord enregistrer ce nouveau fichier.");
+      return;
+    }
+
+    const url =
+      `${API_URL}/uploads/${encodeURIComponent(userId)}/` +
+      `${encodeURIComponent(nomFichier)}`;
+
+    const extension = nomFichier.split(".").pop().toLowerCase();
+
+    const extensionsAffichables = [
+      "pdf",
+      "jpg",
+      "jpeg",
+      "png",
+      "gif",
+      "txt",
+    ];
+
+    if (extensionsAffichables.includes(extension)) {
+      window.open(url, "_blank", "noopener,noreferrer");
+    } else {
+      const lien = document.createElement("a");
+      lien.href = url;
+      lien.download = nomFichier;
+      lien.target = "_blank";
+      lien.rel = "noopener noreferrer";
+      lien.click();
+    }
+  };
+
+  // Enregistrer les nouveaux fichiers
   const handleEnregistrerAjouts = async () => {
     if (nouveauxFichiers.length === 0) {
       alert("Aucun nouveau fichier à enregistrer.");
       return;
     }
 
-    const token = localStorage.getItem("token");
-    const nomSanitise = nomRecherche.toLowerCase().replace(/[^a-z0-9_-]/gi, "_");
+    const token = getToken();
+    if (!token) return;
+
+    const nomSanitise = getNomSanitise();
+
     const formData = new FormData();
+
     formData.append("nomDossier", nomSanitise);
 
-    nouveauxFichiers.forEach((file) => formData.append("fichiers", file));
     nouveauxFichiers.forEach((file) => {
-      const index = fichiers.findIndex((f) => f.nom_fichier === file.name);
-      formData.append("types", index !== -1 ? fichiers[index].type_fichier || "" : "");
+      formData.append("fichiers", file);
+
+      const fichier = fichiers.find(
+        (f) => f.nom_fichier === file.name
+      );
+
+      formData.append(
+        "types",
+        fichier ? fichier.type_fichier || "" : ""
+      );
     });
 
+    setLoading(true);
+
     try {
-      const response = await fetch("http://localhost:5000/upload", {
+      const response = await fetch(`${API_URL}/upload`, {
         method: "POST",
+        headers: getHeaders(token),
         body: formData,
-        headers: { Authorization: `Bearer ${token}` },
       });
 
-      if (response.ok) {
-        alert("✅ Nouveaux fichiers enregistrés !");
-        setNouveauxFichiers([]);
-        handleRecherche();
-      } else {
-        alert("❌ Échec de l'enregistrement.");
+      if (response.status === 401) {
+        alert("Session expirée. Veuillez vous reconnecter.");
+        navigate("/Bienvenue");
+        return;
       }
+
+      if (!response.ok) {
+        const message = await response.text();
+        console.error("Erreur upload :", message);
+        throw new Error("Échec de l'enregistrement.");
+      }
+
+      alert("Nouveaux fichiers enregistrés avec succès !");
+
+      await rechercherDossier(token);
     } catch (error) {
       console.error("Erreur upload :", error);
       alert("Erreur lors de l'envoi des fichiers.");
+    } finally {
+      setLoading(false);
     }
   };
 
+  // Déconnexion
   const handleLogout = () => {
     localStorage.removeItem("token");
     localStorage.removeItem("userId");
     navigate("/Bienvenue");
   };
 
-  // handleRecherche sert uniquement pour recharger la liste après ajout
-  const handleRecherche = async () => {
-    if (!nomRecherche.trim()) return;
-
-    const token = localStorage.getItem("token");
-    const nomSanitise = nomRecherche.toLowerCase().replace(/[^a-z0-9_-]/gi, "_");
-
-    try {
-      const response = await fetch(`http://localhost:5000/dossiers/${nomSanitise}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-
-      if (response.ok) {
-        const data = await response.json();
-        setFichiers(data.fichiers);
-        setNouveauxFichiers([]);
-      } else {
-        setFichiers([]);
-        alert("❌ Aucun dossier trouvé ou accès interdit.");
-      }
-    } catch (error) {
-      console.error("Erreur lors de la recherche :", error);
-      alert("Erreur de connexion au serveur.");
-    }
-  };
-
   return (
     <div className="recherche-container">
-      <div className="recherche-box" style={{ position: "relative" }}>
+      <div
+        className="recherche-box"
+        style={{ position: "relative" }}
+      >
         <button
           onClick={handleLogout}
           style={{
@@ -218,7 +342,7 @@ function Recherche() {
             top: 15,
             right: 15,
             padding: "6px 12px",
-            backgroundColor: "#2e2d2cff",
+            backgroundColor: "#2e2d2c",
             color: "white",
             border: "none",
             borderRadius: 6,
@@ -239,7 +363,11 @@ function Recherche() {
             value={nomRecherche}
             onChange={(e) => setNomRecherche(e.target.value)}
           />
-          <button onClick={handleClickRecherche} disabled={loading}>
+
+          <button
+            onClick={handleClickRecherche}
+            disabled={loading}
+          >
             {loading ? "Vérification..." : "Rechercher"}
           </button>
         </div>
@@ -254,26 +382,43 @@ function Recherche() {
               color: "white",
             }}
           >
-            <p>Veuillez saisir votre mot de passe pour continuer :</p>
+            <p>
+              Veuillez saisir votre mot de passe pour continuer :
+            </p>
+
             <input
               type="password"
               value={passwordInput}
               onChange={(e) => setPasswordInput(e.target.value)}
               placeholder="Mot de passe"
-              style={{ padding: "8px", borderRadius: 4, border: "none", width: "100%" }}
+              autoComplete="current-password"
+              style={{
+                padding: 8,
+                borderRadius: 4,
+                border: "none",
+                width: "100%",
+                boxSizing: "border-box",
+              }}
             />
+
             <button
               onClick={verifyPasswordAndSearch}
               disabled={loading}
-              style={{ marginTop: 10, padding: "8px 12px", cursor: "pointer" }}
+              style={{
+                marginTop: 10,
+                padding: "8px 12px",
+                cursor: "pointer",
+              }}
             >
-              Valider
+              {loading ? "Vérification..." : "Valider"}
             </button>
+
             <button
               onClick={() => {
                 setShowPasswordPrompt(false);
                 setPasswordInput("");
               }}
+              disabled={loading}
               style={{
                 marginLeft: 10,
                 marginTop: 10,
@@ -293,39 +438,58 @@ function Recherche() {
         {fichiers.length > 0 && (
           <>
             <h3>Fichiers trouvés :</h3>
+
             <ul className="fichier-liste">
               {fichiers.map((fichier, index) => {
                 const estNouveau = nouveauxFichiers.some(
-                  (nf) => nf.name === fichier.nom_fichier
+                  (file) => file.name === fichier.nom_fichier
                 );
 
                 return (
-                  <li key={index}>
+                  <li key={`${fichier.nom_fichier}-${index}`}>
                     {estNouveau ? (
                       <>
                         <span>{fichier.nom_fichier}</span>
+
                         <input
                           type="text"
                           placeholder="Type du fichier"
                           value={fichier.type_fichier || ""}
-                          onChange={(e) => handleTypeChange(index, e.target.value)}
+                          onChange={(e) =>
+                            handleTypeChange(index, e.target.value)
+                          }
                         />
                       </>
                     ) : (
-                      <span>{fichier.type_fichier}</span>
+                      <span>
+                        {fichier.type_fichier || fichier.nom_fichier}
+                      </span>
                     )}
 
-                    <div style={{ display: "inline-block", marginLeft: 8 }}>
+                    <div
+                      style={{
+                        display: "inline-block",
+                        marginLeft: 8,
+                      }}
+                    >
                       <button
                         className="voir-btn"
-                        onClick={() => handleVoirFichier(fichier.nom_fichier)}
+                        onClick={() =>
+                          handleVoirFichier(fichier.nom_fichier)
+                        }
+                        title="Voir ou télécharger"
                       >
-                        📄 
+                        📄
                       </button>
+
                       <button
                         className="supprimer-btn"
-                        onClick={() => handleSupprimerFichier(index)}
+                        onClick={() =>
+                          handleSupprimerFichier(index)
+                        }
+                        disabled={loading}
                         style={{ marginLeft: 4 }}
+                        title="Supprimer"
                       >
                         🗑️
                       </button>
@@ -335,11 +499,20 @@ function Recherche() {
               })}
             </ul>
 
-            <input type="file" multiple onChange={handleAjoutFichiers} />
+            <input
+              type="file"
+              multiple
+              onChange={handleAjoutFichiers}
+              disabled={loading}
+            />
 
             {nouveauxFichiers.length > 0 && (
-              <button className="enregistrer-btn" onClick={handleEnregistrerAjouts}>
-                Enregistrer
+              <button
+                className="enregistrer-btn"
+                onClick={handleEnregistrerAjouts}
+                disabled={loading}
+              >
+                {loading ? "Enregistrement..." : "Enregistrer"}
               </button>
             )}
           </>
